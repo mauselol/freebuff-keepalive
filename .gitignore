@@ -1,0 +1,8 @@
+*.local.json
+*.err
+*.exe
+*.spec
+__pycache__/
+.venv/
+build/
+dist/
