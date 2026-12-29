@@ -7,8 +7,8 @@ An unofficial Windows console helper that reopens a saved Freebuff CLI chat and 
 ## Windows x64
 
 1. Install Freebuff CLI, sign in, and start a chat in your project. Close that Freebuff session before starting the helper.
-2. [Download Freebuff-Keepalive.exe](https://github.com/mauselol/freebuff-keepalive/releases/latest/download/Freebuff-Keepalive.exe). The executable is unsigned and includes Python, not Freebuff.
-3. Double-click it. Choose a recent workspace or enter its full path, then choose a saved chat by number. Automation starts immediately.
+2. **Security notice:** A Windows Defender detection was reported for the unsigned v0.1.0 executable. Do not run or restore it while the report is unresolved. The source changes below are not in that release.
+3. When using reviewed source, choose a recent workspace or enter its full path, then choose a saved chat by number. Automation starts immediately unless `--diagnose` is used.
 4. **Press Ctrl+Break or close the terminal to stop.** Ctrl+C goes to Freebuff and may interrupt only the current turn.
 
 The helper looks for a completed assistant message in the local chat file and a stable, empty input field for five seconds. It types `continue`, checks the draft, and presses Enter. It also recognizes some session-ended notices. It restarts after **any** CLI exit by default.
@@ -28,8 +28,10 @@ On Windows with Python 3.13:
 
 ```powershell
 py -3.13 -m pip install pywin32
-py -3.13 freebuff-keepalive.py --pick
+py -3.13 freebuff-keepalive.py --diagnose
 ```
+
+Diagnostic mode opens Freebuff but never types or restarts it. Check the console title for the current reason or exit Freebuff normally to print the last diagnostic. For automation, replace `--diagnose` with `--pick`.
 
 To build the standalone executable:
 

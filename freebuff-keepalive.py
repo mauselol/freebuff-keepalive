@@ -53,16 +53,41 @@ def send(text):
         raise RuntimeError("Incomplete console input")
 
 
-def ready(view, typed=False):
+def prompt_blocker(view, typed=False):
     bottom = "\n".join(view.splitlines()[-12:])
-    if "Chat:" not in bottom or BLOCKED.search(bottom):
-        return False
-    expected = "continue▍" if typed else "▍" + EMPTY
-    fields = [line.strip(" │") for line in bottom.splitlines() if "▍" in line]
-    return bool(fields) and fields[-1] == expected
+    if BLOCKED.search(bottom):
+        return "Busy or confirmation required"
+    if "Chat:" not in bottom:
+        return "Chat footer not visible"
+    # Match the last nonempty boxed row, not a quoted prompt in scrollback.
+    for row in reversed(bottom.splitlines()):
+        row = row.strip()
+        if not (row.startswith("│") and row.endswith("│")):
+            continue
+        field = row[1:-1].strip()
+        if not field:
+            continue
+        cursor = r"[▍▎▏█]?"
+        pattern = "continue" + cursor if typed else cursor + re.escape(EMPTY)
+        if re.fullmatch(pattern, field):
+            return None
+        break
+    return "Draft not recognized" if typed else "Empty prompt not recognized"
 
 
-def watch(proc, messages, submit=True):
+def ready(view, typed=False):
+    return prompt_blocker(view, typed) is None
+
+
+def watch(proc, messages, submit=True, diagnose=False):
+    previous = None
+
+    def status(reason):
+        nonlocal previous
+        if diagnose and reason != previous:
+            con.SetConsoleTitle("Diagnostic: " + reason)
+            previous = reason
+
     stamp = last_sent = pending = None
     ended_sent = False
     turn = None
@@ -76,7 +101,9 @@ def watch(proc, messages, submit=True):
             retry_enter = 0
             if ready(view, True) and proc.poll() is None:
                 send("\r")
-        if not ready(view):
+        blocker = prompt_blocker(view)
+        if blocker:
+            status(blocker)
             stable = now
             continue
         try:
@@ -85,12 +112,14 @@ def watch(proc, messages, submit=True):
                 last = json.loads(messages.read_bytes())[-1]
                 turn = (last.get("id"), last.get("isComplete"), last.get("variant"))
                 stamp = modified
-                stable = now
         except (OSError, ValueError, IndexError):
+            status("Cannot read saved chat")
+            stable = now
             continue
         # A redraw or an animated ad isn't a new assistant turn.
         ended = bool(ENDED.search(view.split(EMPTY)[0][-600:]))
         if not ended and (turn[2] != "ai" or not turn[1]):
+            status("Last saved turn is not a completed assistant reply")
             stable = now
             continue
         if last_sent == turn and (not ended or ended_sent):
@@ -99,6 +128,10 @@ def watch(proc, messages, submit=True):
         if key != pending:
             pending, stable = key, now
         if now - stable < 5:
+            status("Checking for five seconds of idle time")
+            continue
+        if diagnose:
+            status("Ready; no input sent")
             continue
         if proc.poll() is not None or not ready(screen()):
             continue
@@ -113,6 +146,8 @@ def watch(proc, messages, submit=True):
         retry_enter = now + 3
         stable = now
         con.SetConsoleTitle("Freebuff | sent continue | Ctrl+Break to stop")
+    if diagnose:
+        print("Last diagnostic:", previous)
 
 
 def projects():
@@ -172,6 +207,7 @@ def main():
     parser.add_argument("-n", "--max-restarts", type=int, default=0)
     parser.add_argument("-d", "--delay", type=float, default=2)
     parser.add_argument("--once", action="store_true")
+    parser.add_argument("--diagnose", action="store_true", help="Report readiness without typing or restarting")
     parser.add_argument("--freebuff", help="Path to the native freebuff.exe")
     args = parser.parse_args()
     native = CONFIG / "freebuff.exe"
@@ -203,12 +239,12 @@ def main():
         print(f"Auto-continue: {cwd} / {chat} | Ctrl+Break to stop", flush=True)
         proc = subprocess.Popen(cmd, cwd=cwd)
         try:
-            watch(proc, messages)
+            watch(proc, messages, diagnose=args.diagnose)
         finally:
             if proc.poll() is None:
                 proc.terminate()
             proc.wait()
-        if args.once or (args.max_restarts and count >= args.max_restarts):
+        if args.diagnose or args.once or (args.max_restarts and count >= args.max_restarts):
             return proc.returncode
         count += 1
         print(f"Freebuff exited ({proc.returncode}). Restart #{count} in {args.delay}s.")
